@@ -1,0 +1,171 @@
+"""Simulation for Harborline Courier. Distances are in world units."""
+
+from dataclasses import dataclass, field
+from math import cos, hypot, sin, tau
+from random import Random
+
+
+GRID = 224
+ROAD_HALF = 39
+COLUMNS = 9
+ROWS = 7
+WORLD_W = GRID * (COLUMNS - 1)
+WORLD_H = GRID * (ROWS - 1)
+PLAYER_RADIUS = 12
+
+
+@dataclass(frozen=True)
+class Block:
+    x: int
+    y: int
+    district: int
+    use: str
+    buildings: tuple[tuple[int, int, int, int], ...]
+
+
+def build_city():
+    rng = Random(339)
+    blocks = []
+    for row in range(ROWS - 1):
+        for col in range(COLUMNS - 1):
+            x, y = col * GRID + ROAD_HALF, row * GRID + ROAD_HALF
+            district = min(col // 3, 2)
+            park = (col * 5 + row * 3) % 11 == 3
+            buildings = () if park else (
+                (x + 17, y + 18, x + 62, y + rng.randint(84, 123)),
+                (x + 79, y + rng.randint(15, 31), x + 127, y + 113),
+            )
+            blocks.append(Block(x, y, district, 'park' if park else 'built', buildings))
+    return tuple(blocks)
+
+
+CITY = build_city()
+
+
+def hits_building(x, y):
+    for block in CITY:
+        for left, top, right, bottom in block.buildings:
+            nearest_x = min(right, max(left, x))
+            nearest_y = min(bottom, max(top, y))
+            if (x - nearest_x) ** 2 + (y - nearest_y) ** 2 < PLAYER_RADIUS ** 2:
+                return True
+    return False
+
+
+@dataclass(frozen=True)
+class Job:
+    cargo: str
+    pickup: tuple[int, int]
+    destination: tuple[int, int]
+    reward: int
+
+
+JOBS = (
+    Job('Radio parts', (340, 237), (1000, 461), 120),
+    Job('Harbor survey', (908, 565), (1581, 1016), 180),
+    Job('Market supplies', (1357, 112), (564, 909), 210),
+    Job('Workshop tools', (238, 1008), (112, 237), 150),
+)
+
+
+@dataclass
+class Car:
+    x: float
+    y: float
+    angle: float
+    speed: float
+    color: str
+
+
+def make_traffic():
+    rng = Random(221)
+    colors = ('#ae879e', '#c48f72', '#78a0bc', '#9cac84', '#c0b48f')
+    cars = []
+    for row in range(1, ROWS - 1):
+        for direction in (1, -1):
+            cars.append(Car(rng.randrange(WORLD_W), row * GRID + 15 * direction,
+                            0 if direction > 0 else tau / 2, rng.randrange(91, 133),
+                            rng.choice(colors)))
+    for col in range(1, COLUMNS - 1):
+        for direction in (1, -1):
+            cars.append(Car(col * GRID - 15 * direction, rng.randrange(WORLD_H),
+                            tau / 4 if direction > 0 else 3 * tau / 4,
+                            rng.randrange(83, 125), rng.choice(colors)))
+    return cars
+
+
+@dataclass
+class World:
+    player: Car = field(default_factory=lambda: Car(112, 237, 0, 0, '#64f3cc'))
+    traffic: list[Car] = field(default_factory=make_traffic)
+    deliveries: int = 0
+    cash: int = 0
+    carrying: bool = False
+    notice: str = ''
+    notice_time: float = 0
+
+    @property
+    def job(self):
+        return JOBS[self.deliveries % len(JOBS)]
+
+    @property
+    def target(self):
+        return self.job.destination if self.carrying else self.job.pickup
+
+    @property
+    def distance(self):
+        x, y = self.target
+        return hypot(self.player.x - x, self.player.y - y)
+
+    def announce(self, message):
+        self.notice = message
+        self.notice_time = 2.6
+
+    def interact(self):
+        if self.distance > 31:
+            return
+        if abs(self.player.speed) > 35:
+            self.announce('Slow down to stop at the marker')
+        elif self.carrying:
+            reward = self.job.reward
+            self.cash += reward
+            self.deliveries += 1
+            self.carrying = False
+            self.announce(f'Delivery complete   +${reward}')
+        else:
+            self.carrying = True
+            self.announce(f'{self.job.cargo} loaded')
+
+    def step(self, dt, throttle=0, steer=0, brake=False):
+        self.notice_time = max(0, self.notice_time - dt)
+        car = self.player
+        if brake:
+            car.speed *= max(0, 1 - dt * 8)
+        elif throttle:
+            car.speed = min(330, max(-105, car.speed + throttle * 230 * dt))
+        else:
+            car.speed *= max(0, 1 - dt * 1.35)
+
+        steering = min(1, abs(car.speed) / 95)
+        direction = -1 if car.speed < 0 else 1
+        car.angle = (car.angle + steer * direction * steering * 2.8 * dt) % tau
+        x = max(-22, min(WORLD_W + 22, car.x + cos(car.angle) * car.speed * dt))
+        y = max(-22, min(WORLD_H + 22, car.y + sin(car.angle) * car.speed * dt))
+
+        if hits_building(x, y):
+            car.speed *= -0.28
+        else:
+            car.x, car.y = x, y
+
+        for other in self.traffic:
+            other.x = (other.x + cos(other.angle) * other.speed * dt + 32) % (WORLD_W + 64) - 32
+            other.y = (other.y + sin(other.angle) * other.speed * dt + 32) % (WORLD_H + 64) - 32
+            dx, dy = car.x - other.x, car.y - other.y
+            distance = hypot(dx, dy)
+            if distance < 23:
+                unit_x, unit_y = (dx / distance, dy / distance) if distance else (-sin(other.angle), cos(other.angle))
+                x = max(-22, min(WORLD_W + 22, other.x + unit_x * 23))
+                y = max(-22, min(WORLD_H + 22, other.y + unit_y * 23))
+                if not hits_building(x, y):
+                    car.x, car.y = x, y
+                car.speed *= -0.23
