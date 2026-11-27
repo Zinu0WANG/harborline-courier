@@ -1,0 +1,204 @@
+"""Play Harborline Courier with Python's built-in Tk interface."""
+
+import tkinter as tk
+from math import cos, sin
+from time import perf_counter
+
+from harborline import CITY, COLUMNS, GRID, ROAD_HALF, ROWS, WORLD_H, WORLD_W, World
+
+
+INK = '#e5f3ed'
+MUTED = '#9bb3b5'
+PANEL = '#101b24'
+STROKE = '#314851'
+ACCENT = '#64f3cc'
+AMBER = '#ffd183'
+ROOF = ('#505e66', '#695b59', '#465e68')
+FONT = 'Segoe UI'
+
+
+class Game:
+    def __init__(self, root):
+        self.root = root
+        root.title('Harborline Courier')
+        root.minsize(720, 460)
+        root.geometry('1040x680')
+        self.canvas = tk.Canvas(root, background='#173540', highlightthickness=0)
+        self.canvas.pack(fill='both', expand=True)
+        self.canvas.focus_set()
+        self.keys = set()
+        self.paused = False
+        self.last_tick = perf_counter()
+        self.world = World()
+        self.width, self.height = 1040, 680
+        self.camera_x = self.camera_y = 0
+        root.bind('<KeyPress>', self.key_down)
+        root.bind('<KeyRelease>', lambda event: self.keys.discard(event.keysym.lower()))
+        root.bind('<FocusOut>', lambda _event: self.keys.clear())
+        self.tick()
+
+    def key_down(self, event):
+        key = event.keysym.lower()
+        first_press = key not in self.keys
+        self.keys.add(key)
+        if key in ('escape', 'p') and first_press:
+            self.paused = not self.paused
+        if key == 'e' and first_press and not self.paused:
+            self.world.interact()
+
+    def held(self, *keys):
+        return any(key in self.keys for key in keys)
+
+    def tick(self):
+        now = perf_counter()
+        dt = min(0.045, now - self.last_tick)
+        self.last_tick = now
+        if not self.paused:
+            throttle = int(self.held('w', 'up')) - int(self.held('s', 'down'))
+            steer = int(self.held('d', 'right')) - int(self.held('a', 'left'))
+            self.world.step(dt, throttle, steer, self.held('space'))
+        self.draw(now)
+        self.root.after(16, self.tick)
+
+    def rectangle(self, x0, y0, x1, y1, **style):
+        return self.canvas.create_rectangle(x0 - self.camera_x, y0 - self.camera_y,
+                                            x1 - self.camera_x, y1 - self.camera_y, **style)
+
+    def line(self, x0, y0, x1, y1, **style):
+        return self.canvas.create_line(x0 - self.camera_x, y0 - self.camera_y,
+                                       x1 - self.camera_x, y1 - self.camera_y, **style)
+
+    def oval(self, x, y, radius, **style):
+        x, y = x - self.camera_x, y - self.camera_y
+        return self.canvas.create_oval(x - radius, y - radius, x + radius, y + radius, **style)
+
+    def label(self, x, y, message, size=12, color=INK, weight='normal', anchor='nw'):
+        return self.canvas.create_text(x, y, text=message, font=(FONT, size, weight),
+                                       fill=color, anchor=anchor)
+
+    def draw(self, now):
+        canvas = self.canvas
+        canvas.delete('all')
+        self.width, self.height = canvas.winfo_width(), canvas.winfo_height()
+        car = self.world.player
+        self.camera_x = car.x - self.width / 2
+        self.camera_y = car.y - self.height / 2
+        self.draw_city()
+        tx, ty = self.world.target
+        color = AMBER if self.world.carrying else ACCENT
+        self.oval(tx, ty, 19, fill='#192d36', outline=color, width=2)
+        self.oval(tx, ty, 24 + sin(now * 5) * 4, outline=color, width=1)
+        canvas.create_text(tx - self.camera_x, ty - self.camera_y, fill=color,
+                           text='D' if self.world.carrying else 'P', font=(FONT, 12, 'bold'))
+        for other in self.world.traffic:
+            self.draw_car(other)
+        self.draw_car(car, is_player=True)
+        self.draw_hud(color)
+
+    def draw_city(self):
+        self.rectangle(-39, -39, WORLD_W + 39, WORLD_H + 39, fill='#293743', outline='')
+        self.line(-43, -44, WORLD_W + 44, -44, fill='#557881', width=4)
+        self.line(-43, WORLD_H + 44, WORLD_W + 44, WORLD_H + 44, fill='#557881', width=4)
+        for row in range(1, ROWS - 1):
+            for col in range(COLUMNS - 1):
+                self.line(col * GRID + 45, row * GRID, (col + 1) * GRID - 45, row * GRID,
+                          fill='#899078', dash=(12, 13), width=2)
+        for col in range(1, COLUMNS - 1):
+            for row in range(ROWS - 1):
+                self.line(col * GRID, row * GRID + 45, col * GRID, (row + 1) * GRID - 45,
+                          fill='#899078', dash=(12, 13), width=2)
+
+        span = GRID - 2 * ROAD_HALF
+        for block in CITY:
+            x, y = block.x, block.y
+            sx, sy = x - self.camera_x, y - self.camera_y
+            if sx + span < 0 or sy + span < 0 or sx > self.width or sy > self.height:
+                continue
+            self.rectangle(x, y, x + span, y + span, fill='#747e7c', outline='')
+            ground = '#394f44' if block.use == 'park' else '#424d50'
+            self.rectangle(x + 7, y + 7, x + span - 7, y + span - 7, fill=ground, outline='')
+            if block.use == 'park':
+                self.line(x + 16, y + 121, x + 126, y + 25, fill='#7e8366', width=8)
+                for dx, dy, radius in ((30, 37, 16), (66, 35, 11), (52, 75, 13), (98, 99, 16), (120, 74, 12)):
+                    self.oval(x + dx + 4, y + dy + 5, radius, fill='#283a36', outline='')
+                    self.oval(x + dx, y + dy, radius, fill='#56785f', outline='#6e8e6c')
+            for left, top, right, bottom in block.buildings:
+                self.rectangle(left + 5, top + 7, right + 7, bottom + 8, fill='#26313a', outline='')
+                self.rectangle(left, top, right, bottom, fill=ROOF[block.district], outline='#8b9899')
+                self.rectangle(left + 5, top + 6, right - 5, top + 16, fill='#738182', outline='')
+                for window_y in range(top + 25, bottom - 5, 13):
+                    self.line(right - 5, window_y, right - 5, window_y + 5, fill='#b5af96', width=2)
+
+    def draw_car(self, car, is_player=False):
+        x, y = car.x - self.camera_x, car.y - self.camera_y
+        if not (-26 < x < self.width + 26 and -26 < y < self.height + 26):
+            return
+        forward_x, forward_y = cos(car.angle), sin(car.angle)
+
+        def polygon(points, **style):
+            screen_points = []
+            for forward, side in points:
+                screen_points.extend((x + forward * forward_x - side * forward_y,
+                                      y + forward * forward_y + side * forward_x))
+            self.canvas.create_polygon(screen_points, **style)
+
+        body = ((17, -5), (13, -9), (-13, -9), (-16, -6), (-16, 6), (13, 9), (17, 5))
+        polygon(body, fill=car.color, outline='#d6fff2' if is_player else '#27333b', width=2)
+        polygon(((8, -6), (-8, -6), (-8, 6), (8, 6)), fill='#1d2a37')
+        polygon(((3, -6), (-4, -6), (-4, 6), (3, 6)), fill=car.color)
+        if is_player:
+            polygon(((25, 0), (20, -4), (20, 4)), fill=ACCENT)
+
+    def draw_hud(self, color):
+        c, world = self.canvas, self.world
+        c.create_rectangle(20, 20, 320, 150, fill=PANEL, outline=STROKE)
+        self.label(36, 32, 'HARBORLINE COURIER', 15, ACCENT, 'bold')
+        action = 'Deliver' if world.carrying else 'Collect'
+        self.label(36, 64, f'{action} · {world.job.cargo}', 14, INK, 'bold')
+        self.label(36, 93, f'{world.distance:.0f} m to marker', 11, MUTED)
+        self.label(36, 118, f'${world.cash}       {world.deliveries} delivered', 11, INK)
+
+        if world.distance <= 31 and not self.paused:
+            self.label(self.width / 2, self.height / 2 + 42, f'E  {action} cargo', 13, color, 'bold', 'n')
+        if world.notice_time > 0:
+            self.label(self.width / 2, 34, world.notice, 14, AMBER, 'bold', 'n')
+
+        c.create_rectangle(20, self.height - 67, 448, self.height - 20, fill=PANEL, outline=STROKE)
+        self.label(36, self.height - 51, 'WASD  Drive     SPACE  Brake     E  Cargo     ESC  Pause', 11, INK)
+        self.draw_minimap(color)
+
+        if self.paused:
+            middle_x, middle_y = self.width / 2, self.height / 2
+            c.create_rectangle(middle_x - 128, middle_y - 49, middle_x + 128, middle_y + 49,
+                               fill=PANEL, outline=ACCENT)
+            self.label(middle_x, middle_y - 29, 'Paused', 20, INK, 'bold', 'n')
+            self.label(middle_x, middle_y + 10, 'Press Esc to continue', 11, MUTED, anchor='n')
+
+    def draw_minimap(self, color):
+        c = self.canvas
+        left, top = self.width - 190, self.height - 155
+        c.create_rectangle(left, top, left + 170, top + 135, fill=PANEL, outline=STROKE)
+        self.label(left + 11, top + 6, 'HARBOR MAP', 9, MUTED, 'bold')
+        x, y = left + 12, top + 29
+        for col in range(COLUMNS):
+            cx = x + col * 18
+            c.create_line(cx, y, cx, y + 90, fill=STROKE)
+        for row in range(ROWS):
+            cy = y + row * 15
+            c.create_line(x, cy, x + 144, cy, fill=STROKE)
+
+        for (wx, wy), radius, fill in ((self.world.target, 4, color),
+                                       ((self.world.player.x, self.world.player.y), 3, INK)):
+            dot_x, dot_y = x + 144 * wx / WORLD_W, y + 90 * wy / WORLD_H
+            c.create_oval(dot_x - radius, dot_y - radius, dot_x + radius, dot_y + radius,
+                          fill=fill, outline='')
+
+
+def main():
+    root = tk.Tk()
+    Game(root)
+    root.mainloop()
+
+
+if __name__ == '__main__':
+    main()
