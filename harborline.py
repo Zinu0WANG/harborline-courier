@@ -52,6 +52,36 @@ def hits_building(x, y):
     return False
 
 
+def nearest_grid_line(value):
+    return round(value / GRID) * GRID
+
+
+def road_position(point):
+    x, y = point
+    x, y = max(0, min(WORLD_W, x)), max(0, min(WORLD_H, y))
+    grid_x, grid_y = nearest_grid_line(x), nearest_grid_line(y)
+    if abs(y - grid_y) <= abs(x - grid_x):
+        return (x, grid_y), True
+    return (grid_x, y), False
+
+
+def route_between(origin, destination):
+    """Connect the nearest road centerlines by a shortest grid route."""
+    (start_x, start_y), start_horizontal = road_position(origin)
+    (end_x, end_y), end_horizontal = road_position(destination)
+    points = [(start_x, start_y)]
+    if start_horizontal != end_horizontal:
+        points.append((end_x, start_y) if start_horizontal else (start_x, end_y))
+    elif start_horizontal and start_y != end_y:
+        cross_x = nearest_grid_line((start_x + end_x) / 2)
+        points.extend(((cross_x, start_y), (cross_x, end_y)))
+    elif not start_horizontal and start_x != end_x:
+        cross_y = nearest_grid_line((start_y + end_y) / 2)
+        points.extend(((start_x, cross_y), (end_x, cross_y)))
+    points.append((end_x, end_y))
+    return tuple(dict.fromkeys(points))
+
+
 @dataclass(frozen=True)
 class Job:
     cargo: str

@@ -4,7 +4,7 @@ import tkinter as tk
 from math import cos, sin
 from time import perf_counter
 
-from harborline import CITY, COLUMNS, GRID, ROAD_HALF, ROWS, WORLD_H, WORLD_W, World
+from harborline import CITY, COLUMNS, GRID, ROAD_HALF, ROWS, WORLD_H, WORLD_W, World, route_between
 
 
 INK = '#e5f3ed'
@@ -187,9 +187,19 @@ class Game:
             cy = y + row * 15
             c.create_line(x, cy, x + 144, cy, fill=STROKE)
 
-        for (wx, wy), radius, fill in ((self.world.target, 4, color),
-                                       ((self.world.player.x, self.world.player.y), 3, INK)):
-            dot_x, dot_y = x + 144 * wx / WORLD_W, y + 90 * wy / WORLD_H
+        def map_point(point):
+            wx, wy = point
+            return x + 144 * wx / WORLD_W, y + 90 * wy / WORLD_H
+
+        player = self.world.player
+        player_position = (player.x, player.y)
+        route = route_between(player_position, self.world.target)
+        if len(route) > 1:
+            points = [coordinate for waypoint in route for coordinate in map_point(waypoint)]
+            c.create_line(points, fill=color, width=2, dash=(4, 2), tags=('mission-route',))
+
+        for point, radius, fill in ((self.world.target, 4, color), (player_position, 3, INK)):
+            dot_x, dot_y = map_point(point)
             c.create_oval(dot_x - radius, dot_y - radius, dot_x + radius, dot_y + radius,
                           fill=fill, outline='')
 
