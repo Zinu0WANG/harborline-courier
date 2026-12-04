@@ -153,10 +153,11 @@ class World:
 
     def interact(self):
         if self.distance > 31:
-            return
+            return False
         if abs(self.player.speed) > 35:
             self.announce('Slow down to stop at the marker')
-        elif self.carrying:
+            return False
+        if self.carrying:
             reward = self.job.reward
             self.cash += reward
             self.deliveries += 1
@@ -165,6 +166,7 @@ class World:
         else:
             self.carrying = True
             self.announce(f'{self.job.cargo} loaded')
+        return True
 
     def step(self, dt, throttle=0, steer=0, brake=False):
         self.notice_time = max(0, self.notice_time - dt)

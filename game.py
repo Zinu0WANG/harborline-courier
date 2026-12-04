@@ -4,6 +4,7 @@ import tkinter as tk
 from math import cos, sin
 from time import perf_counter
 
+from checkpoint import DEFAULT_CHECKPOINT, load_checkpoint, save_checkpoint
 from harborline import CITY, COLUMNS, GRID, ROAD_HALF, ROWS, WORLD_H, WORLD_W, World, route_between
 
 
@@ -18,7 +19,7 @@ FONT = 'Segoe UI'
 
 
 class Game:
-    def __init__(self, root):
+    def __init__(self, root, checkpoint=DEFAULT_CHECKPOINT):
         self.root = root
         root.title('Harborline Courier')
         root.minsize(720, 460)
@@ -30,6 +31,13 @@ class Game:
         self.paused = False
         self.last_tick = perf_counter()
         self.world = World()
+        self.checkpoint = checkpoint
+        self.checkpoint_error = ''
+        try:
+            load_checkpoint(self.world, checkpoint)
+        except (OSError, ValueError):
+            self.checkpoint = None
+            self.checkpoint_error = 'Save unreadable · autosave off'
         self.width, self.height = 1040, 680
         self.camera_x = self.camera_y = 0
         root.bind('<KeyPress>', self.key_down)
@@ -44,7 +52,13 @@ class Game:
         if key in ('escape', 'p') and first_press:
             self.paused = not self.paused
         if key == 'e' and first_press and not self.paused:
-            self.world.interact()
+            if self.world.interact() and self.checkpoint is not None:
+                try:
+                    save_checkpoint(self.world, self.checkpoint)
+                except OSError:
+                    self.checkpoint_error = 'Could not save checkpoint'
+                else:
+                    self.checkpoint_error = ''
 
     def held(self, *keys):
         return any(key in self.keys for key in keys)
@@ -151,12 +165,15 @@ class Game:
 
     def draw_hud(self, color):
         c, world = self.canvas, self.world
-        c.create_rectangle(20, 20, 320, 150, fill=PANEL, outline=STROKE)
+        hud_bottom = 173 if self.checkpoint_error else 150
+        c.create_rectangle(20, 20, 320, hud_bottom, fill=PANEL, outline=STROKE)
         self.label(36, 32, 'HARBORLINE COURIER', 15, ACCENT, 'bold')
         action = 'Deliver' if world.carrying else 'Collect'
         self.label(36, 64, f'{action} · {world.job.cargo}', 14, INK, 'bold')
         self.label(36, 93, f'{world.distance:.0f} m to marker', 11, MUTED)
         self.label(36, 118, f'${world.cash}       {world.deliveries} delivered', 11, INK)
+        if self.checkpoint_error:
+            self.label(36, 143, self.checkpoint_error, 10, AMBER)
 
         if world.distance <= 31 and not self.paused:
             self.label(self.width / 2, self.height / 2 + 42, f'E  {action} cargo', 13, color, 'bold', 'n')
