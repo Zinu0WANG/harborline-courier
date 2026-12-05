@@ -5,7 +5,10 @@ from math import cos, sin
 from time import perf_counter
 
 from checkpoint import DEFAULT_CHECKPOINT, load_checkpoint, save_checkpoint
-from harborline import CITY, COLUMNS, GRID, ROAD_HALF, ROWS, WORLD_H, WORLD_W, World, route_between
+from harborline import (
+    CITY, COLUMNS, GRID, ROAD_HALF, ROWS, SIGNAL_STOP, WORLD_H, WORLD_W,
+    World, route_between, signal_phase,
+)
 
 
 INK = '#e5f3ed'
@@ -14,6 +17,7 @@ PANEL = '#101b24'
 STROKE = '#314851'
 ACCENT = '#64f3cc'
 AMBER = '#ffd183'
+RED = '#ff827d'
 ROOF = ('#505e66', '#695b59', '#465e68')
 FONT = 'Segoe UI'
 
@@ -98,6 +102,7 @@ class Game:
         self.camera_x = car.x - self.width / 2
         self.camera_y = car.y - self.height / 2
         self.draw_city()
+        self.draw_signals()
         tx, ty = self.world.target
         color = AMBER if self.world.carrying else ACCENT
         self.oval(tx, ty, 19, fill='#192d36', outline=color, width=2)
@@ -142,6 +147,32 @@ class Game:
                 self.rectangle(left + 5, top + 6, right - 5, top + 16, fill='#738182', outline='')
                 for window_y in range(top + 25, bottom - 5, 13):
                     self.line(right - 5, window_y, right - 5, window_y + 5, fill='#b5af96', width=2)
+
+    def draw_signals(self):
+        paint_distance = SIGNAL_STOP - 18
+        margin = paint_distance + 5
+        for row in range(1, ROWS - 1):
+            y = row * GRID
+            if not -margin <= y - self.camera_y <= self.height + margin:
+                continue
+            for col in range(1, COLUMNS - 1):
+                x = col * GRID
+                if not -margin <= x - self.camera_x <= self.width + margin:
+                    continue
+                phase = signal_phase(row, col, self.world.elapsed)
+                east_west = ACCENT if phase == 'east-west' else RED
+                north_south = ACCENT if phase == 'north-south' else RED
+                for direction in (1, -1):
+                    stop_x = x - direction * paint_distance
+                    stop_y = y - direction * paint_distance
+                    self.line(stop_x, y + direction * 3, stop_x, y + direction * 27,
+                              fill='#8a9697', width=2)
+                    self.line(x - direction * 3, stop_y, x - direction * 27, stop_y,
+                              fill='#8a9697', width=2)
+                    self.oval(stop_x, y + direction * 33, 4, fill=east_west, outline=PANEL,
+                              tags=('traffic-signal',))
+                    self.oval(x - direction * 33, stop_y, 4, fill=north_south, outline=PANEL,
+                              tags=('traffic-signal',))
 
     def draw_car(self, car, is_player=False):
         x, y = car.x - self.camera_x, car.y - self.camera_y

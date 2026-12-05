@@ -1,7 +1,7 @@
 """Simulation for Harborline Courier. Distances are in world units."""
 
 from dataclasses import dataclass, field
-from math import cos, hypot, sin, tau
+from math import ceil, cos, floor, hypot, sin, tau
 from random import Random
 
 
@@ -12,6 +12,9 @@ ROWS = 7
 WORLD_W = GRID * (COLUMNS - 1)
 WORLD_H = GRID * (ROWS - 1)
 PLAYER_RADIUS = 12
+SIGNAL_STOP = 65
+SIGNAL_GREEN = 8.0
+SIGNAL_CLEARANCE = 1.65
 
 
 @dataclass(frozen=True)
@@ -107,6 +110,44 @@ class Car:
     color: str
 
 
+def signal_phase(row, col, elapsed):
+    half_cycle = SIGNAL_GREEN + SIGNAL_CLEARANCE
+    phase = (elapsed + (col + 2 * row) * 0.9) % (2 * half_cycle)
+    if phase < SIGNAL_GREEN:
+        return 'east-west'
+    if half_cycle <= phase < half_cycle + SIGNAL_GREEN:
+        return 'north-south'
+    return None
+
+
+def advance_traffic(car, dt, elapsed):
+    dx, dy = cos(car.angle), sin(car.angle)
+    horizontal = abs(dx) > abs(dy)
+    if horizontal:
+        position, lane = car.x, round(car.y / GRID)
+        direction, last_intersection = (1 if dx > 0 else -1), COLUMNS - 1
+    else:
+        position, lane = car.y, round(car.x / GRID)
+        direction, last_intersection = (1 if dy > 0 else -1), ROWS - 1
+
+    # The first stop line ahead excludes junctions the car has already entered.
+    approach = (position + direction * SIGNAL_STOP) / GRID
+    intersection = ceil(approach) if direction > 0 else floor(approach)
+    stop_line = intersection * GRID - direction * SIGNAL_STOP
+    next_position = position + direction * car.speed * dt
+    if 0 < intersection < last_intersection and direction * (next_position - stop_line) > 0:
+        row, col = (lane, intersection) if horizontal else (intersection, lane)
+        required_phase = 'east-west' if horizontal else 'north-south'
+        if signal_phase(row, col, elapsed) != required_phase:
+            next_position = stop_line
+
+    wrapped = (next_position + 32) % (last_intersection * GRID + 64) - 32
+    if horizontal:
+        car.x = wrapped
+    else:
+        car.y = wrapped
+
+
 def make_traffic():
     rng = Random(221)
     colors = ('#ae879e', '#c48f72', '#78a0bc', '#9cac84', '#c0b48f')
@@ -133,6 +174,7 @@ class World:
     carrying: bool = False
     notice: str = ''
     notice_time: float = 0
+    elapsed: float = 0
 
     @property
     def job(self):
@@ -169,6 +211,7 @@ class World:
         return True
 
     def step(self, dt, throttle=0, steer=0, brake=False):
+        self.elapsed += dt
         self.notice_time = max(0, self.notice_time - dt)
         car = self.player
         if brake:
@@ -190,8 +233,7 @@ class World:
             car.x, car.y = x, y
 
         for other in self.traffic:
-            other.x = (other.x + cos(other.angle) * other.speed * dt + 32) % (WORLD_W + 64) - 32
-            other.y = (other.y + sin(other.angle) * other.speed * dt + 32) % (WORLD_H + 64) - 32
+            advance_traffic(other, dt, self.elapsed)
             dx, dy = car.x - other.x, car.y - other.y
             distance = hypot(dx, dy)
             if distance < 23:
