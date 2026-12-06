@@ -1,7 +1,7 @@
 """Simulation for Harborline Courier. Distances are in world units."""
 
 from dataclasses import dataclass, field
-from math import ceil, cos, floor, hypot, sin, tau
+from math import ceil, cos, exp, floor, hypot, sin, tau
 from random import Random
 
 
@@ -175,6 +175,7 @@ class World:
     notice: str = ''
     notice_time: float = 0
     elapsed: float = 0
+    slip_angle: float = 0
 
     @property
     def job(self):
@@ -210,12 +211,16 @@ class World:
             self.announce(f'{self.job.cargo} loaded')
         return True
 
-    def step(self, dt, throttle=0, steer=0, brake=False):
+    def step(self, dt, throttle=0, steer=0, brake=False, handbrake=False):
         self.elapsed += dt
         self.notice_time = max(0, self.notice_time - dt)
         car = self.player
+        sliding = handbrake and not brake and car.speed >= 75
         if brake:
             car.speed *= max(0, 1 - dt * 8)
+        elif handbrake:
+            damping = 0.8 if sliding else 5.5
+            car.speed *= max(0, 1 - dt * damping)
         elif throttle:
             car.speed = min(330, max(-105, car.speed + throttle * 230 * dt))
         else:
@@ -223,12 +228,23 @@ class World:
 
         steering = min(1, abs(car.speed) / 95)
         direction = -1 if car.speed < 0 else 1
-        car.angle = (car.angle + steer * direction * steering * 2.8 * dt) % tau
-        x = max(-22, min(WORLD_W + 22, car.x + cos(car.angle) * car.speed * dt))
-        y = max(-22, min(WORLD_H + 22, car.y + sin(car.angle) * car.speed * dt))
+        turn_rate = 3.8 if sliding else 2.8
+        turn = steer * direction * steering * turn_rate * dt
+        car.angle = (car.angle + turn) % tau
+        if sliding:
+            # The car rotates faster than its direction of travel.
+            self.slip_angle = max(-0.95, min(0.95, self.slip_angle - turn))
+        recovery = 1.2 if sliding else 6
+        self.slip_angle *= exp(-dt * recovery)
+        if abs(self.slip_angle) < 0.01 or car.speed < 8:
+            self.slip_angle = 0
+        heading = car.angle + self.slip_angle
+        x = max(-22, min(WORLD_W + 22, car.x + cos(heading) * car.speed * dt))
+        y = max(-22, min(WORLD_H + 22, car.y + sin(heading) * car.speed * dt))
 
         if hits_building(x, y):
             car.speed *= -0.28
+            self.slip_angle = 0
         else:
             car.x, car.y = x, y
 
@@ -243,3 +259,4 @@ class World:
                 if not hits_building(x, y):
                     car.x, car.y = x, y
                 car.speed *= -0.23
+                self.slip_angle = 0

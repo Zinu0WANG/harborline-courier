@@ -74,7 +74,8 @@ class Game:
         if not self.paused:
             throttle = int(self.held('w', 'up')) - int(self.held('s', 'down'))
             steer = int(self.held('d', 'right')) - int(self.held('a', 'left'))
-            self.world.step(dt, throttle, steer, self.held('space'))
+            self.world.step(dt, throttle, steer, brake=self.held('space'),
+                            handbrake=self.held('shift_l', 'shift_r'))
         self.draw(now)
         self.root.after(16, self.tick)
 
@@ -206,13 +207,16 @@ class Game:
         if self.checkpoint_error:
             self.label(36, 143, self.checkpoint_error, 10, AMBER)
 
+        if abs(world.slip_angle) >= 0.18 and not self.paused:
+            self.label(self.width / 2, self.height / 2 - 43, 'Drifting', 12, AMBER, 'bold', 'n')
         if world.distance <= 31 and not self.paused:
             self.label(self.width / 2, self.height / 2 + 42, f'E  {action} cargo', 13, color, 'bold', 'n')
         if world.notice_time > 0:
             self.label(self.width / 2, 34, world.notice, 14, AMBER, 'bold', 'n')
 
-        c.create_rectangle(20, self.height - 67, 448, self.height - 20, fill=PANEL, outline=STROKE)
-        self.label(36, self.height - 51, 'WASD  Drive     SPACE  Brake     E  Cargo     ESC  Pause', 11, INK)
+        c.create_rectangle(20, self.height - 79, 399, self.height - 20, fill=PANEL, outline=STROKE)
+        self.label(36, self.height - 70, 'WASD  Drive     SPACE  Brake     SHIFT  Drift', 11, INK)
+        self.label(36, self.height - 47, 'E  Cargo     ESC  Pause', 11, INK)
         self.draw_minimap(color)
 
         if self.paused:
