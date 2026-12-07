@@ -33,6 +33,7 @@ class Game:
         self.canvas.focus_set()
         self.keys = set()
         self.paused = False
+        self.map_open = False
         self.last_tick = perf_counter()
         self.world = World()
         self.checkpoint = checkpoint
@@ -51,11 +52,17 @@ class Game:
 
     def key_down(self, event):
         key = event.keysym.lower()
-        first_press = key not in self.keys
+        if key in self.keys:
+            return
         self.keys.add(key)
-        if key in ('escape', 'p') and first_press:
-            self.paused = not self.paused
-        if key == 'e' and first_press and not self.paused:
+        if key == 'm':
+            self.map_open = not self.map_open
+        elif key in ('escape', 'p'):
+            if self.map_open:
+                self.map_open = False
+            else:
+                self.paused = not self.paused
+        elif key == 'e' and not (self.paused or self.map_open):
             if self.world.interact() and self.checkpoint is not None:
                 try:
                     save_checkpoint(self.world, self.checkpoint)
@@ -71,7 +78,7 @@ class Game:
         now = perf_counter()
         dt = min(0.045, now - self.last_tick)
         self.last_tick = now
-        if not self.paused:
+        if not (self.paused or self.map_open):
             throttle = int(self.held('w', 'up')) - int(self.held('s', 'down'))
             steer = int(self.held('d', 'right')) - int(self.held('a', 'left'))
             self.world.step(dt, throttle, steer, brake=self.held('space'),
@@ -99,13 +106,17 @@ class Game:
         canvas = self.canvas
         canvas.delete('all')
         self.width, self.height = canvas.winfo_width(), canvas.winfo_height()
+        color = AMBER if self.world.carrying else ACCENT
+        if self.map_open:
+            self.draw_city_map(color)
+            return
+
         car = self.world.player
         self.camera_x = car.x - self.width / 2
         self.camera_y = car.y - self.height / 2
         self.draw_city()
         self.draw_signals()
         tx, ty = self.world.target
-        color = AMBER if self.world.carrying else ACCENT
         self.oval(tx, ty, 19, fill='#192d36', outline=color, width=2)
         self.oval(tx, ty, 24 + sin(now * 5) * 4, outline=color, width=1)
         canvas.create_text(tx - self.camera_x, ty - self.camera_y, fill=color,
@@ -216,7 +227,7 @@ class Game:
 
         c.create_rectangle(20, self.height - 79, 399, self.height - 20, fill=PANEL, outline=STROKE)
         self.label(36, self.height - 70, 'WASD  Drive     SPACE  Brake     SHIFT  Drift', 11, INK)
-        self.label(36, self.height - 47, 'E  Cargo     ESC  Pause', 11, INK)
+        self.label(36, self.height - 47, 'E  Cargo     M  Map     ESC  Pause', 11, INK)
         self.draw_minimap(color)
 
         if self.paused:
@@ -231,29 +242,73 @@ class Game:
         left, top = self.width - 190, self.height - 155
         c.create_rectangle(left, top, left + 170, top + 135, fill=PANEL, outline=STROKE)
         self.label(left + 11, top + 6, 'HARBOR MAP', 9, MUTED, 'bold')
-        x, y = left + 12, top + 29
-        for col in range(COLUMNS):
-            cx = x + col * 18
-            c.create_line(cx, y, cx, y + 90, fill=STROKE)
-        for row in range(ROWS):
-            cy = y + row * 15
-            c.create_line(x, cy, x + 144, cy, fill=STROKE)
+        self.draw_route_map(left + 12, top + 29, 144, 90, color)
+
+    def draw_city_map(self, color):
+        midpoint = self.width / 2
+        c = self.canvas
+        title = self.label(midpoint, 12, 'Harbor Map', 24, INK, 'bold', 'n')
+        action = 'Deliver' if self.world.carrying else 'Collect'
+        objective = self.label(midpoint, c.bbox(title)[3] + 4, f'{action} · {self.world.job.cargo}',
+                               12, color, 'bold', 'n')
+        legend = self.label(midpoint, self.height - 12,
+                            'White arrow  Your car     Colored dot  Current stop     M / Esc  Close',
+                            10, INK, anchor='s')
+
+        top, bottom = c.bbox(objective)[3] + 30, c.bbox(legend)[1] - 30
+        available_height = max(1, bottom - top)
+        width = max(1, min(self.width - 80, available_height * WORLD_W / WORLD_H))
+        height = width * WORLD_H / WORLD_W
+        x, y = midpoint - width / 2, top + (available_height - height) / 2
+        c.create_rectangle(x - 18, y - 18, x + width + 18, y + height + 18, fill=PANEL, outline=STROKE)
+        self.draw_route_map(x, y, width, height, color, overview=True)
+
+    def draw_route_map(self, x, y, width, height, color, overview=False):
+        c = self.canvas
 
         def map_point(point):
             wx, wy = point
-            return x + 144 * wx / WORLD_W, y + 90 * wy / WORLD_H
+            return x + width * wx / WORLD_W, y + height * wy / WORLD_H
+
+        if overview:
+            span = GRID - 2 * ROAD_HALF
+            for block in CITY:
+                left, top = map_point((block.x, block.y))
+                right, bottom = map_point((block.x + span, block.y + span))
+                ground = '#354b42' if block.use == 'park' else ROOF[block.district]
+                c.create_rectangle(left, top, right, bottom, fill=ground, outline='')
+
+        for col in range(COLUMNS):
+            cx, _ = map_point((col * GRID, 0))
+            c.create_line(cx, y, cx, y + height, fill=STROKE)
+        for row in range(ROWS):
+            _, cy = map_point((0, row * GRID))
+            c.create_line(x, cy, x + width, cy, fill=STROKE)
 
         player = self.world.player
         player_position = (player.x, player.y)
         route = route_between(player_position, self.world.target)
         if len(route) > 1:
             points = [coordinate for waypoint in route for coordinate in map_point(waypoint)]
-            c.create_line(points, fill=color, width=2, dash=(4, 2), tags=('mission-route',))
+            c.create_line(points, fill=color, width=3 if overview else 2, dash=(4, 2),
+                          tags=('mission-route',))
 
-        for point, radius, fill in ((self.world.target, 4, color), (player_position, 3, INK)):
-            dot_x, dot_y = map_point(point)
-            c.create_oval(dot_x - radius, dot_y - radius, dot_x + radius, dot_y + radius,
-                          fill=fill, outline='')
+        target_x, target_y = map_point(self.world.target)
+        radius = 7 if overview else 4
+        c.create_oval(target_x - radius, target_y - radius, target_x + radius, target_y + radius,
+                      fill=color, outline=PANEL, tags=('map-target',))
+
+        px, py = map_point(player_position)
+        if overview:
+            dx, dy = cos(player.angle), sin(player.angle)
+            c.create_polygon(px + 12 * dx, py + 12 * dy,
+                             px - 7 * dx + 6 * dy, py - 7 * dy - 6 * dx,
+                             px - 3 * dx, py - 3 * dy,
+                             px - 7 * dx - 6 * dy, py - 7 * dy + 6 * dx,
+                             fill=INK, outline=PANEL, tags=('map-player',))
+        else:
+            c.create_oval(px - 3, py - 3, px + 3, py + 3, fill=INK, outline='',
+                          tags=('map-player',))
 
 
 def main():
