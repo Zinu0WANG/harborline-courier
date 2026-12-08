@@ -25,6 +25,7 @@ def load_checkpoint(world, path):
         raise ValueError('Invalid courier progress')
 
     world.deliveries, world.cash, world.carrying = deliveries, cash, carrying
+    world.express_time = world.job.express_limit if carrying else 0
     if carrying:
         world.player.x, world.player.y = world.job.pickup
     elif deliveries:

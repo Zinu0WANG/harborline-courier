@@ -1,7 +1,7 @@
 """Play Harborline Courier with Python's built-in Tk interface."""
 
 import tkinter as tk
-from math import cos, sin
+from math import ceil, cos, sin
 from time import perf_counter
 
 from checkpoint import DEFAULT_CHECKPOINT, load_checkpoint, save_checkpoint
@@ -208,15 +208,23 @@ class Game:
 
     def draw_hud(self, color):
         c, world = self.canvas, self.world
-        hud_bottom = 173 if self.checkpoint_error else 150
+        hud_bottom = 150 + 23 * (int(world.carrying) + int(bool(self.checkpoint_error)))
         c.create_rectangle(20, 20, 320, hud_bottom, fill=PANEL, outline=STROKE)
         self.label(36, 32, 'HARBORLINE COURIER', 15, ACCENT, 'bold')
         action = 'Deliver' if world.carrying else 'Collect'
         self.label(36, 64, f'{action} · {world.job.cargo}', 14, INK, 'bold')
         self.label(36, 93, f'{world.distance:.0f} m to marker', 11, MUTED)
         self.label(36, 118, f'${world.cash}       {world.deliveries} delivered', 11, INK)
+        extra_row = 143
+        if world.carrying:
+            if world.express_time > 0:
+                self.label(36, extra_row, f'Express  {ceil(world.express_time)}s    +${world.job.express_bonus}',
+                           11, AMBER, 'bold')
+            else:
+                self.label(36, extra_row, 'Express time expired', 11, MUTED)
+            extra_row += 23
         if self.checkpoint_error:
-            self.label(36, 143, self.checkpoint_error, 10, AMBER)
+            self.label(36, extra_row, self.checkpoint_error, 10, AMBER)
 
         if abs(world.slip_angle) >= 0.18 and not self.paused:
             self.label(self.width / 2, self.height / 2 - 43, 'Drifting', 12, AMBER, 'bold', 'n')

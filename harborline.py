@@ -1,7 +1,8 @@
 """Simulation for Harborline Courier. Distances are in world units."""
 
 from dataclasses import dataclass, field
-from math import ceil, cos, exp, floor, hypot, sin, tau
+from itertools import pairwise
+from math import ceil, cos, dist, exp, floor, hypot, sin, tau
 from random import Random
 
 
@@ -92,6 +93,16 @@ class Job:
     destination: tuple[int, int]
     reward: int
 
+    @property
+    def express_bonus(self):
+        return self.reward // 4
+
+    @property
+    def express_limit(self):
+        route = route_between(self.pickup, self.destination)
+        road_distance = sum(dist(start, end) for start, end in pairwise(route))
+        return 12 + road_distance / 95
+
 
 JOBS = (
     Job('Radio parts', (340, 237), (1000, 461), 120),
@@ -176,6 +187,7 @@ class World:
     notice_time: float = 0
     elapsed: float = 0
     slip_angle: float = 0
+    express_time: float = 0
 
     @property
     def job(self):
@@ -201,18 +213,23 @@ class World:
             self.announce('Slow down to stop at the marker')
             return False
         if self.carrying:
-            reward = self.job.reward
+            bonus = self.job.express_bonus if self.express_time > 0 else 0
+            reward = self.job.reward + bonus
             self.cash += reward
             self.deliveries += 1
             self.carrying = False
-            self.announce(f'Delivery complete   +${reward}')
+            self.express_time = 0
+            result = 'Express delivery' if bonus else 'Delivery complete'
+            self.announce(f'{result}   +${reward}')
         else:
             self.carrying = True
+            self.express_time = self.job.express_limit
             self.announce(f'{self.job.cargo} loaded')
         return True
 
     def step(self, dt, throttle=0, steer=0, brake=False, handbrake=False):
         self.elapsed += dt
+        self.express_time = max(0, self.express_time - dt)
         self.notice_time = max(0, self.notice_time - dt)
         car = self.player
         sliding = handbrake and not brake and car.speed >= 75
