@@ -6,8 +6,8 @@ from time import perf_counter
 
 from checkpoint import DEFAULT_CHECKPOINT, load_checkpoint, save_checkpoint
 from harborline import (
-    CITY, COLUMNS, GRID, ROAD_HALF, ROWS, SIGNAL_STOP, WORLD_H, WORLD_W,
-    World, route_between, signal_phase,
+    CITY, COLUMNS, DISTRICTS, DISTRICT_WIDTH, GRID, ROAD_HALF, ROWS,
+    SIGNAL_STOP, WORLD_H, WORLD_W, World, district_index, route_between, signal_phase,
 )
 
 
@@ -213,7 +213,8 @@ class Game:
         self.label(36, 32, 'HARBORLINE COURIER', 15, ACCENT, 'bold')
         action = 'Deliver' if world.carrying else 'Collect'
         self.label(36, 64, f'{action} · {world.job.cargo}', 14, INK, 'bold')
-        self.label(36, 93, f'{world.distance:.0f} m to marker', 11, MUTED)
+        destination = DISTRICTS[district_index(world.target[0])]
+        self.label(36, 93, f'{destination} · {world.distance:.0f} m', 11, MUTED)
         self.label(36, 118, f'${world.cash}       {world.deliveries} delivered', 11, INK)
         extra_row = 143
         if world.carrying:
@@ -249,7 +250,8 @@ class Game:
         c = self.canvas
         left, top = self.width - 190, self.height - 155
         c.create_rectangle(left, top, left + 170, top + 135, fill=PANEL, outline=STROKE)
-        self.label(left + 11, top + 6, 'HARBOR MAP', 9, MUTED, 'bold')
+        district = DISTRICTS[district_index(self.world.player.x)]
+        self.label(left + 11, top + 6, district.upper(), 9, MUTED, 'bold')
         self.draw_route_map(left + 12, top + 29, 144, 90, color)
 
     def draw_city_map(self, color):
@@ -257,18 +259,20 @@ class Game:
         c = self.canvas
         title = self.label(midpoint, 12, 'Harbor Map', 24, INK, 'bold', 'n')
         action = 'Deliver' if self.world.carrying else 'Collect'
-        objective = self.label(midpoint, c.bbox(title)[3] + 4, f'{action} · {self.world.job.cargo}',
+        destination = DISTRICTS[district_index(self.world.target[0])]
+        objective = self.label(midpoint, c.bbox(title)[3] + 4,
+                               f'{action} · {self.world.job.cargo} · {destination}',
                                12, color, 'bold', 'n')
         legend = self.label(midpoint, self.height - 12,
                             'White arrow  Your car     Colored dot  Current stop     M / Esc  Close',
                             10, INK, anchor='s')
 
-        top, bottom = c.bbox(objective)[3] + 30, c.bbox(legend)[1] - 30
+        top, bottom = c.bbox(objective)[3] + 38, c.bbox(legend)[1] - 30
         available_height = max(1, bottom - top)
         width = max(1, min(self.width - 80, available_height * WORLD_W / WORLD_H))
         height = width * WORLD_H / WORLD_W
         x, y = midpoint - width / 2, top + (available_height - height) / 2
-        c.create_rectangle(x - 18, y - 18, x + width + 18, y + height + 18, fill=PANEL, outline=STROKE)
+        c.create_rectangle(x - 18, y - 28, x + width + 18, y + height + 18, fill=PANEL, outline=STROKE)
         self.draw_route_map(x, y, width, height, color, overview=True)
 
     def draw_route_map(self, x, y, width, height, color, overview=False):
@@ -279,6 +283,14 @@ class Game:
             return x + width * wx / WORLD_W, y + height * wy / WORLD_H
 
         if overview:
+            current = district_index(self.world.player.x)
+            for index, name in enumerate(DISTRICTS):
+                left = index * DISTRICT_WIDTH
+                right = min(WORLD_W, left + DISTRICT_WIDTH)
+                center, _ = map_point(((left + right) / 2, 0))
+                label_color = INK if index == current else MUTED
+                self.label(center, y - 5, name, 10, label_color, 'bold', 's')
+
             span = GRID - 2 * ROAD_HALF
             for block in CITY:
                 left, top = map_point((block.x, block.y))
@@ -287,8 +299,11 @@ class Game:
                 c.create_rectangle(left, top, right, bottom, fill=ground, outline='')
 
         for col in range(COLUMNS):
-            cx, _ = map_point((col * GRID, 0))
-            c.create_line(cx, y, cx, y + height, fill=STROKE)
+            road = col * GRID
+            cx, _ = map_point((road, 0))
+            boundary = overview and 0 < road < WORLD_W and road % DISTRICT_WIDTH == 0
+            c.create_line(cx, y, cx, y + height, fill='#597479' if boundary else STROKE,
+                          width=2 if boundary else 1)
         for row in range(ROWS):
             _, cy = map_point((0, row * GRID))
             c.create_line(x, cy, x + width, cy, fill=STROKE)

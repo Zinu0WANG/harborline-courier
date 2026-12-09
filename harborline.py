@@ -16,6 +16,12 @@ PLAYER_RADIUS = 12
 SIGNAL_STOP = 65
 SIGNAL_GREEN = 8.0
 SIGNAL_CLEARANCE = 1.65
+DISTRICT_WIDTH = 3 * GRID
+DISTRICTS = ('West Quay', 'Market Row', 'East Docks')
+
+
+def district_index(x):
+    return int(max(0, min(len(DISTRICTS) - 1, x // DISTRICT_WIDTH)))
 
 
 @dataclass(frozen=True)
@@ -33,7 +39,7 @@ def build_city():
     for row in range(ROWS - 1):
         for col in range(COLUMNS - 1):
             x, y = col * GRID + ROAD_HALF, row * GRID + ROAD_HALF
-            district = min(col // 3, 2)
+            district = district_index(x)
             park = (col * 5 + row * 3) % 11 == 3
             buildings = () if park else (
                 (x + 17, y + 18, x + 62, y + rng.randint(84, 123)),
