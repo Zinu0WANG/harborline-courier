@@ -5,6 +5,7 @@ from math import ceil, cos, sin
 from time import perf_counter
 
 from checkpoint import DEFAULT_CHECKPOINT, load_checkpoint, save_checkpoint
+from courier_audio import CourierAudio
 from harborline import (
     CITY, COLUMNS, DISTRICTS, DISTRICT_WIDTH, GRID, ROAD_HALF, ROWS,
     SIGNAL_STOP, WORLD_H, WORLD_W, World, district_index, route_between, signal_phase,
@@ -36,6 +37,7 @@ class Game:
         self.map_open = False
         self.last_tick = perf_counter()
         self.world = World()
+        self.audio = CourierAudio()
         self.checkpoint = checkpoint
         self.checkpoint_error = ''
         try:
@@ -62,8 +64,13 @@ class Game:
                 self.map_open = False
             else:
                 self.paused = not self.paused
+        elif key == 'f2':
+            self.audio.toggle()
         elif key == 'e' and not (self.paused or self.map_open):
-            if self.world.interact() and self.checkpoint is not None:
+            if not self.world.interact():
+                return
+            self.audio.cue('pickup' if self.world.carrying else 'delivery')
+            if self.checkpoint is not None:
                 try:
                     save_checkpoint(self.world, self.checkpoint)
                 except OSError:
@@ -236,7 +243,10 @@ class Game:
 
         c.create_rectangle(20, self.height - 79, 399, self.height - 20, fill=PANEL, outline=STROKE)
         self.label(36, self.height - 70, 'WASD  Drive     SPACE  Brake     SHIFT  Drift', 11, INK)
-        self.label(36, self.height - 47, 'E  Cargo     M  Map     ESC  Pause', 11, INK)
+        controls = 'E  Cargo     M  Map     ESC  Pause'
+        if self.audio.available:
+            controls += '     F2  Mute' if self.audio.enabled else '     F2  Unmute'
+        self.label(36, self.height - 47, controls, 11, INK)
         self.draw_minimap(color)
 
         if self.paused:
