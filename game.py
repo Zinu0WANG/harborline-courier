@@ -8,7 +8,8 @@ from checkpoint import DEFAULT_CHECKPOINT, load_checkpoint, save_checkpoint
 from courier_audio import CourierAudio
 from harborline import (
     CITY, COLUMNS, DISTRICTS, DISTRICT_WIDTH, GRID, ROAD_HALF, ROWS,
-    SIGNAL_STOP, WORLD_H, WORLD_W, World, district_index, route_between, signal_phase,
+    SIGNAL_STOP, WORLD_H, WORLD_W, World, district_index, format_delivery_time,
+    route_between, signal_phase,
 )
 
 
@@ -215,7 +216,8 @@ class Game:
 
     def draw_hud(self, color):
         c, world = self.canvas, self.world
-        hud_bottom = 150 + 23 * (int(world.carrying) + int(bool(self.checkpoint_error)))
+        best = world.best_times_cs.get(world.job.cargo)
+        hud_bottom = 150 + 23 * sum((world.carrying, best is not None, bool(self.checkpoint_error)))
         c.create_rectangle(20, 20, 320, hud_bottom, fill=PANEL, outline=STROKE)
         self.label(36, 32, 'HARBORLINE COURIER', 15, ACCENT, 'bold')
         action = 'Deliver' if world.carrying else 'Collect'
@@ -231,6 +233,9 @@ class Game:
             else:
                 self.label(36, extra_row, 'Express time expired', 11, MUTED)
             extra_row += 23
+        if best is not None:
+            self.label(36, extra_row, f'Personal best  {format_delivery_time(best)}', 11, MUTED)
+            extra_row += 23
         if self.checkpoint_error:
             self.label(36, extra_row, self.checkpoint_error, 10, AMBER)
 
@@ -239,7 +244,8 @@ class Game:
         if world.distance <= 31 and not self.paused:
             self.label(self.width / 2, self.height / 2 + 42, f'E  {action} cargo', 13, color, 'bold', 'n')
         if world.notice_time > 0:
-            self.label(self.width / 2, 34, world.notice, 14, AMBER, 'bold', 'n')
+            c.create_text(self.width - 24, 32, text=world.notice, font=(FONT, 14, 'bold'),
+                          fill=AMBER, anchor='ne', justify='right')
 
         c.create_rectangle(20, self.height - 79, 399, self.height - 20, fill=PANEL, outline=STROKE)
         self.label(36, self.height - 70, 'WASD  Drive     SPACE  Brake     SHIFT  Drift', 11, INK)

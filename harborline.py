@@ -92,6 +92,11 @@ def route_between(origin, destination):
     return tuple(dict.fromkeys(points))
 
 
+def format_delivery_time(centiseconds):
+    seconds, fraction = divmod(centiseconds, 100)
+    return f'{seconds}.{fraction:02d}s'
+
+
 @dataclass(frozen=True)
 class Job:
     cargo: str
@@ -194,6 +199,8 @@ class World:
     elapsed: float = 0
     slip_angle: float = 0
     express_time: float = 0
+    delivery_started: float = 0
+    best_times_cs: dict[str, int] = field(default_factory=dict)
 
     @property
     def job(self):
@@ -219,16 +226,24 @@ class World:
             self.announce('Slow down to stop at the marker')
             return False
         if self.carrying:
-            bonus = self.job.express_bonus if self.express_time > 0 else 0
-            reward = self.job.reward + bonus
+            job = self.job
+            bonus = job.express_bonus if self.express_time > 0 else 0
+            reward = job.reward + bonus
+            duration_cs = max(1, round((self.elapsed - self.delivery_started) * 100))
+            previous = self.best_times_cs.get(job.cargo)
+            record_notice = ''
+            if previous is None or duration_cs < previous:
+                self.best_times_cs[job.cargo] = duration_cs
+                record_notice = f'\nNew best   {format_delivery_time(duration_cs)}'
             self.cash += reward
             self.deliveries += 1
             self.carrying = False
             self.express_time = 0
             result = 'Express delivery' if bonus else 'Delivery complete'
-            self.announce(f'{result}   +${reward}')
+            self.announce(f'{result}   +${reward}{record_notice}')
         else:
             self.carrying = True
+            self.delivery_started = self.elapsed
             self.express_time = self.job.express_limit
             self.announce(f'{self.job.cargo} loaded')
         return True

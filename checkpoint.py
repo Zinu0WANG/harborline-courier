@@ -24,7 +24,14 @@ def load_checkpoint(world, path):
             or type(cash) is not int or cash < 0 or type(carrying) is not bool):
         raise ValueError('Invalid courier progress')
 
+    best_times = progress.get('best_times_cs', {})
+    if (not isinstance(best_times, dict)
+            or any(type(value) is not int or value <= 0 for value in best_times.values())):
+        raise ValueError('Invalid courier records')
+
     world.deliveries, world.cash, world.carrying = deliveries, cash, carrying
+    world.best_times_cs = best_times
+    world.delivery_started = world.elapsed
     world.express_time = world.job.express_limit if carrying else 0
     if carrying:
         world.player.x, world.player.y = world.job.pickup
@@ -33,7 +40,12 @@ def load_checkpoint(world, path):
 
 
 def save_checkpoint(world, path):
-    progress = {'deliveries': world.deliveries, 'cash': world.cash, 'carrying': world.carrying}
+    progress = {
+        'deliveries': world.deliveries,
+        'cash': world.cash,
+        'carrying': world.carrying,
+        'best_times_cs': world.best_times_cs,
+    }
     save_file = NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent,
                                    prefix=f'{path.stem}-', suffix='.tmp', delete=False)
     temporary_path = Path(save_file.name)
