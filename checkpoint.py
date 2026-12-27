@@ -31,7 +31,7 @@ def load_checkpoint(world, path):
 
     world.deliveries, world.cash, world.carrying = deliveries, cash, carrying
     world.best_times_cs = best_times
-    world.delivery_started = world.elapsed
+    world.delivery_started = world.elapsed if carrying else None
     world.express_time = world.job.express_limit if carrying else 0
     if carrying:
         world.player.x, world.player.y = world.job.pickup

@@ -199,7 +199,7 @@ class World:
     elapsed: float = 0
     slip_angle: float = 0
     express_time: float = 0
-    delivery_started: float = 0
+    delivery_started: float | None = None
     best_times_cs: dict[str, int] = field(default_factory=dict)
 
     @property
@@ -229,16 +229,18 @@ class World:
             job = self.job
             bonus = job.express_bonus if self.express_time > 0 else 0
             reward = job.reward + bonus
-            duration_cs = max(1, round((self.elapsed - self.delivery_started) * 100))
-            previous = self.best_times_cs.get(job.cargo)
             record_notice = ''
-            if previous is None or duration_cs < previous:
-                self.best_times_cs[job.cargo] = duration_cs
-                record_notice = f'\nNew best   {format_delivery_time(duration_cs)}'
+            if self.delivery_started is not None:
+                duration_cs = max(1, round((self.elapsed - self.delivery_started) * 100))
+                previous = self.best_times_cs.get(job.cargo)
+                if previous is None or duration_cs < previous:
+                    self.best_times_cs[job.cargo] = duration_cs
+                    record_notice = f'\nNew best   {format_delivery_time(duration_cs)}'
             self.cash += reward
             self.deliveries += 1
             self.carrying = False
             self.express_time = 0
+            self.delivery_started = None
             result = 'Express delivery' if bonus else 'Delivery complete'
             self.announce(f'{result}   +${reward}{record_notice}')
         else:
@@ -246,6 +248,34 @@ class World:
             self.delivery_started = self.elapsed
             self.express_time = self.job.express_limit
             self.announce(f'{self.job.cargo} loaded')
+        return True
+
+    def recover(self):
+        car = self.player
+        if abs(car.speed) > 10:
+            self.announce('Stop before calling roadside recovery')
+            return False
+
+        (road_x, road_y), horizontal = road_position((car.x, car.y))
+        for offset in (0, 36, -36, 72, -72):
+            x, y = (road_x + offset, road_y) if horizontal else (road_x, road_y + offset)
+            if not (0 <= x <= WORLD_W and 0 <= y <= WORLD_H):
+                continue
+            if all(hypot(x - other.x, y - other.y) >= 36 for other in self.traffic):
+                break
+        else:
+            self.announce('Road blocked   Try recovery again shortly')
+            return False
+
+        car.x, car.y, car.speed = x, y, 0
+        if horizontal:
+            car.angle = 0 if cos(car.angle) >= 0 else tau / 2
+        else:
+            car.angle = tau / 4 if sin(car.angle) >= 0 else 3 * tau / 4
+        self.slip_angle = 0
+        self.express_time = 0
+        self.delivery_started = None
+        self.announce('Returned to the road')
         return True
 
     def step(self, dt, throttle=0, steer=0, brake=False, handbrake=False):

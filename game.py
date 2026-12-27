@@ -67,6 +67,8 @@ class Game:
                 self.paused = not self.paused
         elif key == 'f2':
             self.audio.toggle()
+        elif key == 'r' and not (self.paused or self.map_open):
+            self.world.recover()
         elif key == 'e' and not (self.paused or self.map_open):
             if not self.world.interact():
                 return
@@ -231,7 +233,8 @@ class Game:
                 self.label(36, extra_row, f'Express  {ceil(world.express_time)}s    +${world.job.express_bonus}',
                            11, AMBER, 'bold')
             else:
-                self.label(36, extra_row, 'Express time expired', 11, MUTED)
+                status = 'Recovery · Base pay' if world.delivery_started is None else 'Express time expired'
+                self.label(36, extra_row, status, 11, MUTED)
             extra_row += 23
         if best is not None:
             self.label(36, extra_row, f'Personal best  {format_delivery_time(best)}', 11, MUTED)
@@ -247,9 +250,10 @@ class Game:
             c.create_text(self.width - 24, 32, text=world.notice, font=(FONT, 14, 'bold'),
                           fill=AMBER, anchor='ne', justify='right')
 
-        c.create_rectangle(20, self.height - 79, 399, self.height - 20, fill=PANEL, outline=STROKE)
-        self.label(36, self.height - 70, 'WASD  Drive     SPACE  Brake     SHIFT  Drift', 11, INK)
-        controls = 'E  Cargo     M  Map     ESC  Pause'
+        c.create_rectangle(20, self.height - 102, 399, self.height - 20, fill=PANEL, outline=STROKE)
+        self.label(36, self.height - 93, 'WASD  Drive     SPACE  Brake     SHIFT  Drift', 11, INK)
+        self.label(36, self.height - 70, 'E  Cargo     R  Recover     M  Map', 11, INK)
+        controls = 'ESC  Pause'
         if self.audio.available:
             controls += '     F2  Mute' if self.audio.enabled else '     F2  Unmute'
         self.label(36, self.height - 47, controls, 11, INK)
