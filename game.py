@@ -226,6 +226,7 @@ class Game:
         self.label(36, 64, f'{action} · {world.job.cargo}', 14, INK, 'bold')
         destination = DISTRICTS[district_index(world.target[0])]
         self.label(36, 93, f'{destination} · {world.distance:.0f} m', 11, MUTED)
+        self.draw_destination_bearing(color)
         self.label(36, 118, f'${world.cash}       {world.deliveries} delivered', 11, INK)
         extra_row = 143
         if world.carrying:
@@ -265,6 +266,23 @@ class Game:
                                fill=PANEL, outline=ACCENT)
             self.label(middle_x, middle_y - 29, 'Paused', 20, INK, 'bold', 'n')
             self.label(middle_x, middle_y + 10, 'Press Esc to continue', 11, MUTED, anchor='n')
+
+    def draw_destination_bearing(self, color):
+        world = self.world
+        target_x, target_y = world.target
+        dx, dy = target_x - world.player.x, target_y - world.player.y
+        if abs(dx) <= self.width / 2 and abs(dy) <= self.height / 2:
+            return
+
+        center_x, center_y = 288, 103
+        distance = world.distance
+        forward_x, forward_y = dx / distance, dy / distance
+        self.canvas.create_oval(center_x - 15, center_y - 15, center_x + 15, center_y + 15,
+                                fill='#192d36', outline=color)
+        self.canvas.create_line(center_x - 8 * forward_x, center_y - 8 * forward_y,
+                                center_x + 9 * forward_x, center_y + 9 * forward_y,
+                                fill=color, width=2, arrow=tk.LAST, arrowshape=(7, 9, 4),
+                                tags=('destination-bearing',))
 
     def draw_minimap(self, color):
         c = self.canvas
