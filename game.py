@@ -50,8 +50,19 @@ class Game:
         self.camera_x = self.camera_y = 0
         root.bind('<KeyPress>', self.key_down)
         root.bind('<KeyRelease>', lambda event: self.keys.discard(event.keysym.lower()))
-        root.bind('<FocusOut>', lambda _event: self.keys.clear())
+        root.bind('<FocusOut>', self.focus_lost)
+        root.bind('<Unmap>', self.focus_lost)
         self.tick()
+
+    def focus_lost(self, _event):
+        self.keys.clear()
+        # A focus change between widgets still leaves the game window active.
+        self.root.after_idle(self.pause_if_unfocused)
+
+    def pause_if_unfocused(self):
+        focused = self.root.focus_get()
+        if not self.root.winfo_viewable() or focused is None or focused.winfo_toplevel() != self.root:
+            self.paused = True
 
     def key_down(self, event):
         key = event.keysym.lower()
