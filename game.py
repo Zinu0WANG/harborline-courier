@@ -38,7 +38,7 @@ class Game:
         self.map_open = False
         self.last_tick = perf_counter()
         self.world = World()
-        self.audio = CourierAudio()
+        self.audio = CourierAudio(checkpoint.with_name('courier-audio.json'))
         self.checkpoint = checkpoint
         self.checkpoint_error = ''
         try:
@@ -77,7 +77,10 @@ class Game:
             else:
                 self.paused = not self.paused
         elif key == 'f2':
-            self.audio.toggle()
+            try:
+                self.audio.toggle()
+            except OSError:
+                self.world.announce('Could not save sound setting')
         elif key == 'r' and not (self.paused or self.map_open):
             self.world.recover()
         elif key == 'e' and not (self.paused or self.map_open):

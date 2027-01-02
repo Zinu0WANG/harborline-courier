@@ -2,9 +2,9 @@
 
 import json
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 
 from harborline import JOBS
+from local_storage import write_json_atomically
 
 
 DEFAULT_CHECKPOINT = Path(__file__).resolve().with_name('courier-save.json')
@@ -46,12 +46,4 @@ def save_checkpoint(world, path):
         'carrying': world.carrying,
         'best_times_cs': world.best_times_cs,
     }
-    save_file = NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent,
-                                   prefix=f'{path.stem}-', suffix='.tmp', delete=False)
-    temporary_path = Path(save_file.name)
-    try:
-        with save_file:
-            json.dump(progress, save_file)
-        temporary_path.replace(path)
-    finally:
-        temporary_path.unlink(missing_ok=True)
+    write_json_atomically(path, progress)

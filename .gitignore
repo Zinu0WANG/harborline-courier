@@ -3,3 +3,5 @@ __pycache__/
 .venv/
 /courier-save.json
 /courier-save-*.tmp
+/courier-audio.json
+/courier-audio-*.tmp
